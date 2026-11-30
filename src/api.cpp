@@ -1,0 +1,213 @@
+#include "api.hpp"
+
+#include <sstream>
+
+using nlohmann::json;
+
+nlohmann::json search_tool_schema() {
+  return json::array({{{"type", "function"},
+                       {"function",
+                        {{"name", "web_search"},
+                         {"description",
+                          "Search the web for current information. Returns "
+                          "numbered results with title, URL and snippet."},
+                         {"parameters",
+                          {{"type", "object"},
+                           {"properties",
+                            {{"query",
+                              {{"type", "string"},
+                               {"description", "Search query"}}}}},
+                           {"required", json::array({"query"})}}}}}}});
+}
+
+ApiClient::ApiClient(const std::string& base_url, const std::string& api_key,
+                     const std::string& model, int max_tokens, double temperature)
+    : base_(parse_url(base_url)),
+      base_url_(base_url),
+      api_key_(api_key),
+      model_(model),
+      max_tokens_(max_tokens),
+      temperature_(temperature) {}
+
+Headers ApiClient::auth_headers() const {
+  Headers h;
+  if (!api_key_.empty()) h["Authorization"] = "Bearer " + api_key_;
+  return h;
+}
+
+std::vector<std::string> ApiClient::list_models(std::string* err) {
+  std::vector<std::string> out;
+  auto r = http_get(base_, "/models", auth_headers());
+  if (!r.ok) {
+    if (err) *err = r.error.empty() ? "HTTP " + std::to_string(r.status) : r.error;
+    return out;
+  }
+  try {
+    json j = json::parse(r.body);
+    for (auto& m : j.value("data", json::array()))
+      if (m.contains("id")) out.push_back(m["id"].get<std::string>());
+  } catch (const std::exception& e) {
+    if (err) *err = e.what();
+  }
+  return out;
+}
+
+TurnResult ApiClient::stream_chat(const std::vector<ChatMessage>& messages,
+                                  const json& tools, StreamCallbacks& cb,
+                                  const CancelToken& cancel) {
+  TurnResult tr;
+
+  json body;
+  body["model"] = model_;
+  body["stream"] = true;
+  body["stream_options"] = {{"include_usage", true}};
+  json msgs = json::array();
+  for (auto& m : messages) {
+    json jm{{"role", m.role}};
+    if (m.role == "tool") {
+      jm["tool_call_id"] = m.tool_call_id;
+      jm["content"] = m.content;
+    } else if (!m.tool_calls.empty()) {
+      jm["content"] = m.content.empty() ? json(nullptr) : json(m.content);
+      json tcs = json::array();
+      for (auto& tc : m.tool_calls)
+        tcs.push_back({{"id", tc.id},
+                       {"type", "function"},
+                       {"function", {{"name", tc.name}, {"arguments", tc.arguments}}}});
+      jm["tool_calls"] = tcs;
+    } else {
+      jm["content"] = m.content;
+    }
+    msgs.push_back(jm);
+  }
+  body["messages"] = msgs;
+  if (max_tokens_ > 0) body["max_tokens"] = max_tokens_;
+  if (temperature_ >= 0.0) body["temperature"] = temperature_;
+  if (!tools.empty()) {
+    body["tools"] = tools;
+    body["tool_choice"] = "auto";
+  }
+
+  Headers h = auth_headers();
+  h["Accept"] = "text/event-stream";  // Content-Type set by http_post_sse
+
+  // SSE line buffer + tool-call accumulation by index.
+  std::string buf;
+  struct Acc {
+    std::string id, name, args;
+  };
+  std::map<int, Acc> acc;
+
+  auto handle_line = [&](const std::string& line) {
+    if (line.empty() || line[0] == ':') return;  // keep-alive comment
+    std::string payload;
+    if (line.rfind("data:", 0) == 0) {
+      payload = line.substr(5);
+      if (!payload.empty() && payload[0] == ' ') payload.erase(0, 1);
+    } else {
+      return;
+    }
+    if (payload == "[DONE]") return;
+    json j;
+    try {
+      j = json::parse(payload);
+    } catch (...) {
+      return;
+    }
+    if (j.contains("error")) {
+      auto& e = j["error"];
+      tr.error = e.is_string() ? e.get<std::string>()
+                               : (e.is_object() ? e.value("message", "error")
+                                                : "server error");
+      return;
+    }
+    if (j.contains("usage") && j["usage"].is_object()) {
+      auto& u = j["usage"];
+      if (u.contains("prompt_tokens") && u["prompt_tokens"].is_number_integer())
+        tr.usage.prompt = u["prompt_tokens"].get<int>();
+      if (u.contains("completion_tokens") && u["completion_tokens"].is_number_integer())
+        tr.usage.completion = u["completion_tokens"].get<int>();
+      if (u.contains("total_tokens") && u["total_tokens"].is_number_integer())
+        tr.usage.total = u["total_tokens"].get<int>();
+    }
+    if (!j.contains("choices") || j["choices"].empty()) return;
+    auto& ch = j["choices"][0];
+    if (ch.contains("finish_reason") && !ch["finish_reason"].is_null())
+      tr.finish_reason = ch["finish_reason"].get<std::string>();
+    if (!ch.contains("delta")) return;
+    auto& d = ch["delta"];
+    if (d.contains("content") && d["content"].is_string()) {
+      const std::string& piece = d["content"].get_ref<const std::string&>();
+      tr.content += piece;
+      if (cb.on_content) cb.on_content(piece);
+    }
+    for (const char* rk : {"reasoning", "reasoning_content"}) {
+      if (d.contains(rk) && d[rk].is_string()) {
+        const std::string& piece = d[rk].get_ref<const std::string&>();
+        tr.reasoning += piece;
+        if (cb.on_reasoning) cb.on_reasoning(piece);
+      }
+    }
+    if (d.contains("tool_calls")) {
+      for (auto& tc : d["tool_calls"]) {
+        int idx = tc.value("index", 0);
+        auto& a = acc[idx];
+        if (tc.contains("id") && !tc["id"].is_null()) a.id = tc["id"].get<std::string>();
+        if (tc.contains("function")) {
+          auto& f = tc["function"];
+          if (f.contains("name") && !f["name"].is_null())
+            a.name = f["name"].get<std::string>();
+          if (f.contains("arguments") && !f["arguments"].is_null())
+            a.args += f["arguments"].get<std::string>();
+        }
+      }
+    }
+  };
+
+  auto r = http_post_sse(base_, "/chat/completions", h, body.dump(),
+                         [&](const char* data, size_t n) {
+                           buf.append(data, n);
+                           size_t nl;
+                           while ((nl = buf.find('\n')) != std::string::npos) {
+                             std::string line = buf.substr(0, nl);
+                             buf.erase(0, nl + 1);
+                             if (!line.empty() && line.back() == '\r') line.pop_back();
+                             handle_line(line);
+                           }
+                         },
+                         cancel);
+
+  if (r.canceled) {
+    tr.canceled = true;
+    // keep whatever content arrived
+  } else if (!r.ok) {
+    if (!tr.error.empty()) {
+      // server error already captured from SSE payload
+    } else if (!r.body.empty()) {
+      try {
+        json ej = json::parse(r.body);
+        tr.error = ej.contains("error")
+                       ? (ej["error"].is_string()
+                              ? ej["error"].get<std::string>()
+                              : ej["error"].value("message", ej.dump()))
+                       : r.body;
+      } catch (...) {
+        tr.error = r.body;
+      }
+      if (tr.error.size() > 400) tr.error = tr.error.substr(0, 400);
+    } else {
+      tr.error = r.error.empty() ? "HTTP " + std::to_string(r.status) : r.error;
+    }
+    return tr;
+  }
+
+  for (auto& [idx, a] : acc) {
+    if (a.name.empty() && a.args.empty()) continue;
+    ToolCall tc;
+    tc.id = a.id.empty() ? ("call_" + std::to_string(idx)) : a.id;
+    tc.name = a.name;
+    tc.arguments = a.args;
+    tr.tool_calls.push_back(std::move(tc));
+  }
+  return tr;
+}

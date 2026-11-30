@@ -1,0 +1,47 @@
+# Build
+build/
+build-*/
+cmake-build-*/
+Testing/
+CMakeUserPresets.json
+compile_commands.json
+compile_flags.txt
+*.o
+*.obj
+*.a
+*.so
+*.so.*
+*.dylib
+*.d
+
+# Out-of-tree binaries
+f-chat
+f-chat.exe
+
+# Editors / tooling
+.cache/
+.clangd
+.vscode/
+.idea/
+*.swp
+*~
+
+# Crash dumps
+core
+core.*
+vgcore.*
+*.core
+
+# Logs
+*.log
+
+# Local secrets and state — never commit these.
+# config.json holds api_key / tavily_api_key; sessions/ hold transcripts.
+config.json
+*.local.json
+.env
+.env.*
+sessions/
+*.pem
+*.key
+*.p12
