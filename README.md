@@ -5,6 +5,8 @@ Minimal agentic coding TUI (C++20, FTXUI) for OpenAI-compatible endpoints —
 [ollama](https://ollama.com).
 
 <img width="1352" height="843" alt="image" src="https://github.com/user-attachments/assets/84bf3cf1-b54f-4e93-af8d-0a20350170bd" />
+<img width="1354" height="843" alt="image" src="https://github.com/user-attachments/assets/8c558a08-87dc-4e8e-a428-65269aa3d902" />
+
 
 
 ## Features
