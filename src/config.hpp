@@ -42,6 +42,11 @@ struct Config {
   int max_tokens = 0;
   double temperature = -1.0;
 
+  // Reasoning effort. "auto" (also "") omits the reasoning_effort field
+  // entirely, letting the endpoint/model decide; any other string is sent
+  // verbatim as reasoning_effort ("none" disables thinking).
+  std::string thinking_level = "auto";
+
   // Runtime-only scoping (CLI flags, never persisted). `allow_tools` is an
   // allow-list that wins over everything else; `deny_tools` subtracts.
   std::string allow_tools;

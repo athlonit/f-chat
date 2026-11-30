@@ -58,6 +58,10 @@ class ApiClient {
     max_tokens_ = max_tokens;
     temperature_ = temperature;
   }
+  // "auto" or "" omits reasoning_effort from the request (endpoint decides);
+  // any other value is sent verbatim ("none" disables thinking).
+  void set_thinking(std::string level) { thinking_level_ = std::move(level); }
+  const std::string& thinking() const { return thinking_level_; }
   const std::string& base_url() const { return base_url_; }
 
  private:
@@ -67,7 +71,23 @@ class ApiClient {
   std::string model_;
   int max_tokens_ = 0;
   double temperature_ = -1.0;
+  std::string thinking_level_ = "auto";
   Headers auth_headers() const;
 };
+
+// Result of probing an endpoint for the thinking levels its template/model
+// supports. `levels` lists them ordered low→high, excluding auto/none.
+struct ThinkingCapabilities {
+  std::vector<std::string> levels;
+  bool supported = true;  // false: endpoint/model has no thinking at all
+  std::string source;     // "llama.cpp" | "ollama" | "fallback"
+};
+
+// Best-effort probe of thinking support (GET /props for llama.cpp, POST
+// /api/show for ollama). Falls back to a curated list when the endpoint
+// cannot be probed or is unreachable. Never throws.
+ThinkingCapabilities probe_thinking(const std::string& endpoint_url,
+                                   const std::string& model,
+                                   const std::string& api_key);
 
 nlohmann::json search_tool_schema();

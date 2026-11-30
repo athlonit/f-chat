@@ -110,7 +110,9 @@ class ChatApp : public ComponentBase {
         session_id_(std::move(resume_id)),
         api_(std::make_unique<ApiClient>(cfg_.endpoint, cfg_.api_key, cfg_.model,
                                         cfg_.max_tokens, cfg_.temperature)),
-        workspace_ctx_(build_workspace_context()) {}
+        workspace_ctx_(build_workspace_context()) {
+    api_->set_thinking(cfg_.thinking_level);
+  }
 
   int run(Component self) {
     std::string err;
@@ -153,6 +155,12 @@ class ChatApp : public ComponentBase {
   std::unique_ptr<ApiClient> api_;
   std::vector<std::string> models_;
   std::string workspace_ctx_;
+
+  // Thinking-level probe cache, refreshed when the palette is opened. Kept
+  // per endpoint+model so switching servers or models re-probes exactly once.
+  std::string thinking_probe_key_;
+  std::vector<std::string> thinking_levels_;
+  bool thinking_supported_ = true;
 
   std::mutex mu_;
   std::vector<Entry> entries_;
@@ -561,6 +569,7 @@ class ChatApp : public ComponentBase {
   bool switch_endpoint(const std::string& url, const std::string& key, std::string* err) {
     auto fresh = std::make_unique<ApiClient>(url, key, api_->model(), cfg_.max_tokens,
                                              cfg_.temperature);
+    fresh->set_thinking(cfg_.thinking_level);
     std::string e;
     auto ms = fresh->list_models(&e);
     if (ms.empty()) {
@@ -729,6 +738,54 @@ class ChatApp : public ComponentBase {
         cfg_.temperature = std::clamp(std::atof(s.c_str()), 0.0, 2.0);
         api_->set_generation(cfg_.max_tokens, cfg_.temperature);
         cfg_dirty_ = true;
+      };
+      row(std::move(r));
+    }
+    {
+      // Probe once per endpoint+model per palette open; results cached.
+      const std::string key = api_->base_url() + "|" + api_->model();
+      if (key != thinking_probe_key_) {
+        thinking_probe_key_ = key;
+        auto caps = probe_thinking(api_->base_url(), api_->model(), cfg_.api_key);
+        thinking_levels_ = caps.levels;
+        thinking_supported_ = caps.supported;
+      }
+      SettingsPanel::Row r;
+      r.label = "thinking level";
+      r.section = "model";
+      r.kind = SettingsPanel::Submenu;
+      r.hint = "reasoning effort";
+      r.safe_while_busy = true;
+      r.value = [this] {
+        return cfg_.thinking_level.empty() || cfg_.thinking_level == "auto"
+                   ? std::string("auto")
+                   : cfg_.thinking_level;
+      };
+      r.items_fn = [this] {
+        std::vector<SettingsPanel::Item> out;
+        if (!thinking_supported_) {
+          out.push_back({"(unsupported by this model)", "", [] {}});
+          return out;
+        }
+        auto options = std::vector<std::string>{"auto", "none"};
+        for (auto& l : thinking_levels_) {
+          if (l != "auto" && l != "none" &&
+              std::find(options.begin(), options.end(), l) == options.end())
+            options.push_back(l);
+        }
+        auto cur = cfg_.thinking_level.empty() ? "auto" : cfg_.thinking_level;
+        if (cur != "auto" && cur != "none" &&
+            std::find(options.begin(), options.end(), cur) == options.end())
+          options.push_back(cur);
+        for (auto& lv : options) {
+          out.push_back({lv, lv == cur ? "← current" : "", [this, lv] {
+                                          cfg_.thinking_level = lv;
+                                          api_->set_thinking(lv);
+                                          cfg_dirty_ = true;
+                                          status_line("thinking level → " + lv);
+                                        }});
+        }
+        return out;
       };
       row(std::move(r));
     }

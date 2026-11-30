@@ -1,8 +1,99 @@
 #include "api.hpp"
 
 #include <sstream>
+#include <unordered_set>
 
 using nlohmann::json;
+
+ThinkingCapabilities probe_thinking(const std::string& endpoint_url,
+                                   const std::string& model,
+                                   const std::string& api_key) {
+  // Curated fallback: valid on vLLM, harmless elsewhere (unknown values are
+  // ignored or answered with a 400 that surfaces as a normal error).
+  auto fallback = [] {
+    ThinkingCapabilities c;
+    c.levels = {"minimal", "low", "medium", "high", "xhigh", "max"};
+    c.supported = true;
+    c.source = "fallback";
+    return c;
+  };
+
+  auto root = parse_url(endpoint_url);
+  if (root.prefix == "/v1") root.prefix = "";
+
+  Headers h;
+  if (!api_key.empty()) h["Authorization"] = "Bearer " + api_key;
+
+  // llama.cpp: GET /props exposes the template's reasoning support.
+  auto r = http_get(root, "/props", h);
+  if (!r.ok && r.status == 0) return fallback();  // endpoint unreachable
+  if (r.ok) {
+    try {
+      auto j = json::parse(r.body);
+      if (j.contains("chat_template_caps") && j["chat_template_caps"].is_object()) {
+        auto& caps = j["chat_template_caps"];
+        json lv_j = caps.value("reasoning_effort_levels", json::array());
+        json rej_j = caps.value("reasoning_effort_rejected", json::array());
+        std::vector<std::string> supported;
+        std::unordered_set<std::string> rejected;
+        for (const auto& v : rej_j)
+          if (v.is_string()) rejected.insert(v.get<std::string>());
+        for (const auto& v : lv_j)
+          if (v.is_string() && !rejected.count(v.get<std::string>()))
+            supported.push_back(v.get<std::string>());
+        ThinkingCapabilities c;
+        c.levels = std::move(supported);
+        c.supported = !c.levels.empty();
+        c.source = "llama.cpp";
+        return c;
+      }
+      // props answered but knows nothing about thinking: not llama.cpp.
+    } catch (...) {
+      // fall through
+    }
+  }
+
+  // ollama: POST /api/show returns the model's thinking metadata.
+  Headers ph = h;
+  auto r2 = http_post_json(root, "/api/show", ph, json{{"model", model}}.dump());
+  if (!r2.ok && r2.status == 0) return fallback();
+  if (r2.ok) {
+    try {
+      auto j = json::parse(r2.body);
+      if (j.contains("thinking") && j["thinking"].is_object()) {
+        auto& t = j["thinking"];
+        json vals = t.value("values", json::array());
+        bool any_true = false;
+        std::vector<std::string> named;
+        for (const auto& v : vals) {
+          if (v.is_boolean()) {
+            if (v.get<bool>()) any_true = true;
+          } else if (v.is_string()) {
+            auto s = v.get<std::string>();
+            if (!s.empty()) named.push_back(s);
+          }
+        }
+        if (!any_true && named.empty()) {
+          ThinkingCapabilities c;
+          c.supported = false;
+          c.source = "ollama";
+          return c;
+        }
+        ThinkingCapabilities c;
+        c.levels = std::move(named);
+        c.supported = true;
+        c.source = "ollama";
+        return c;
+      }
+      // valid /api/show answer with no thinking block: no metadata.
+      return fallback();
+    } catch (...) {
+      return fallback();
+    }
+  }
+
+  return fallback();
+}
 
 nlohmann::json search_tool_schema() {
   return json::array({{{"type", "function"},
@@ -87,6 +178,8 @@ TurnResult ApiClient::stream_chat(const std::vector<ChatMessage>& messages,
     body["tools"] = tools;
     body["tool_choice"] = "auto";
   }
+  if (!thinking_level_.empty() && thinking_level_ != "auto")
+    body["reasoning_effort"] = thinking_level_;
 
   Headers h = auth_headers();
   h["Accept"] = "text/event-stream";  // Content-Type set by http_post_sse

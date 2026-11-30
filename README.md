@@ -50,6 +50,7 @@ cmake --build build -j
   "max_tool_rounds": 40,
   "max_tokens": 0,
   "temperature": -1,
+  "thinking_level": "auto",
   "shell_timeout_sec": 60,
   "search_max_results": 5,
   "tools_enabled": true,
@@ -95,9 +96,11 @@ f-chat --yolo --allow-tools read_file,edit_file --max-rounds 12 \
   `--append-system-prompt` override the persona.
 - **Tool scoping**: `--no-tools`, `--allow-tools LIST` (wins), `--deny-tools LIST`.
 - **Budgets**: `--max-rounds N`, `--timeout SEC` (wall clock), `--max-tokens N`,
-  `--temperature F`.
+  `--temperature F`, `--thinking-level LEVEL` (`auto|none|minimal|low|medium|high|xhigh|max`;
+  `auto` lets the endpoint decide).
 - **Output**: `--json` prints one envelope (`ok`, `exit_code`, `stop_reason`,
-  `finish_reason`, `session`, `rounds`, `tool_calls`, `denials`, `usage`, `content`);
+  `finish_reason`, `session`, `model`, `endpoint`, `thinking_level`, `rounds`, `tool_calls`,
+  `denials`, `usage`, `content`);
   `-q` silences `[tool]` progress; `--usage` and `--print-session-id` add stderr lines.
   Assistant text → stdout, diagnostics → stderr, so pipes stay clean.
 - **Approvals**: without `--yolo` it asks `/dev/tty` and denies when there is none;
@@ -110,6 +113,7 @@ CLI: `--url`, `--model`, `--key`, `--tavily`, `--config`, `--cwd`, `-p/--prompt`
 `-c/--continue`, `-r/--resume`, `-s/--session`, `--list-sessions`, `--all`, `--yolo`,
 `--max-rounds`, `--timeout`, `--no-tools`, `--allow-tools`, `--deny-tools`,
 `--system-prompt`, `--append-system-prompt`, `--max-tokens`, `--temperature`,
+`--thinking-level`,
 `--json`, `-q/--quiet`, `--usage`, `--print-session-id`, `--explain-denials`,
 `--exit-on-denial`, `--stdin-as-file`, `--list-models`, `-h/--help`.
 

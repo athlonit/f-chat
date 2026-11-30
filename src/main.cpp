@@ -78,7 +78,8 @@ void usage() {
         {"--exit-on-denial", "stop the run (exit 3) when a call is denied"},
         {"--stdin-as-file", "wrap piped stdin in a <file path=\"(stdin)\"> block"},
         {"--max-tokens N", "generation cap"},
-        {"--temperature F", "sampling temperature"}}},
+        {"--temperature F", "sampling temperature"},
+        {"--thinking-level LEVEL", "reasoning effort (auto|none|minimal|low|medium|high|xhigh|max)"}}},
   };
 
   size_t w = 0;
@@ -146,6 +147,7 @@ int run_headless(const Config& cfg, const Opts& o, const std::string& load_id) {
     prompt += "\n\n<file path=\"(stdin)\">\n" + piped + "\n</file>";
 
   ApiClient api(cfg.endpoint, cfg.api_key, cfg.model, cfg.max_tokens, cfg.temperature);
+  api.set_thinking(cfg.thinking_level);
   std::vector<ChatMessage> history;
   std::string sid = o.session.empty() ? load_id : o.session;
   if (!sid.empty() && !load_session(sid, history)) {
@@ -313,6 +315,7 @@ int run_headless(const Config& cfg, const Opts& o, const std::string& load_id) {
              {"session", sid},
              {"model", api.model()},
              {"endpoint", api.base_url()},
+             {"thinking_level", api.thinking().empty() ? "auto" : api.thinking()},
              {"rounds", rounds},
              {"tool_calls", n_tools},
              {"denials", denials},
@@ -404,6 +407,9 @@ int main(int argc, char** argv) {
       cfg.max_tokens = std::max(0, std::atoi(next("--max-tokens").c_str()));
     } else if (a == "--temperature") {
       cfg.temperature = std::atof(next("--temperature").c_str());
+    } else if (a == "--thinking-level") {
+      auto v = next("--thinking-level");
+      cfg.thinking_level = (v.empty() || v == "auto") ? "auto" : v;
     } else if (a == "--json") {
       o.json_out = true;
     } else if (a == "-q" || a == "--quiet") {

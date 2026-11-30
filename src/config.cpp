@@ -85,6 +85,10 @@ Config Config::load(const std::string& path) {
         cfg.system_prompt = j["system_prompt"].get<std::string>();
       if (j.contains("max_tokens")) cfg.max_tokens = std::max(0, j["max_tokens"].get<int>());
       if (j.contains("temperature")) cfg.temperature = j["temperature"].get<double>();
+      if (j.contains("thinking_level") && j["thinking_level"].is_string()) {
+        cfg.thinking_level = j["thinking_level"].get<std::string>();
+        if (cfg.thinking_level.empty()) cfg.thinking_level = "auto";
+      }
       if (j.contains("shell_timeout_sec"))
         cfg.shell_timeout_sec = std::clamp(j["shell_timeout_sec"].get<int>(), 1, 600);
       if (j.contains("search_max_results"))
@@ -189,6 +193,7 @@ bool Config::save() const {
       {"max_tool_rounds", max_tool_rounds},
       {"max_tokens", max_tokens},
       {"temperature", temperature},
+      {"thinking_level", thinking_level.empty() ? "auto" : thinking_level},
       {"shell_timeout_sec", shell_timeout_sec},
       {"search_max_results", search_max_results},
       {"tools_enabled", tools_enabled},
