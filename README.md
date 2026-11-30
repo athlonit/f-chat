@@ -4,6 +4,9 @@ Minimal agentic coding TUI (C++20, FTXUI) for OpenAI-compatible endpoints —
 [vLLM](https://docs.vllm.ai), [llama.cpp](https://github.com/ggml-org/llama.cpp), and local
 [ollama](https://ollama.com).
 
+<img width="1352" height="843" alt="image" src="https://github.com/user-attachments/assets/84bf3cf1-b54f-4e93-af8d-0a20350170bd" />
+
+
 ## Features
 
 - **5 built-in tools**: `read_file`, `edit_file`, `write_file`, `run_shell`, and `web_search` (up to 40 tool rounds per turn, configurable)
