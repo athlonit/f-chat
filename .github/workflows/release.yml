@@ -76,7 +76,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          sha256sum assets/*.tar.gz > assets/SHA256SUMS.txt
-          cat assets/SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" assets/*.tar.gz assets/SHA256SUMS.txt \
+          cd assets
+          sha256sum *.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" *.tar.gz SHA256SUMS.txt \
             --title "$GITHUB_REF_NAME" --generate-notes
