@@ -5,6 +5,12 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# All third-party dependencies are statically linked into the binary:
+# FTXUI (static lib), nlohmann/json (header-only), cpp-httplib (header-only)
+# and OpenSSL (.a). Only the system C/C++ runtime and libc stay dynamic.
+set(BUILD_SHARED_LIBS OFF)
+set(OPENSSL_USE_STATIC_LIBS ON)
+
 find_package(OpenSSL REQUIRED)
 find_package(Threads REQUIRED)
 

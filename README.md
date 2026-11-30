@@ -31,7 +31,9 @@ Minimal agentic coding TUI (C++20, FTXUI) for OpenAI-compatible endpoints —
 ## Build
 
 Requires: `cmake` ≥ 3.24, a C++20 compiler (g++ 11+), `git`, `libssl-dev`.
-Dependencies (FTXUI, cpp-httplib, nlohmann/json) are fetched by CMake.
+Dependencies (FTXUI, cpp-httplib, nlohmann/json) are fetched by CMake and statically linked
+into the binary — the only dynamic system libraries are libc/libstdc++ (and `libz`).
+Prebuilt binaries for Linux (x86_64) and macOS (arm64) are attached to each GitHub release.
 
 ```sh
 cmake -B build -DCMAKE_BUILD_TYPE=Release
