@@ -257,7 +257,10 @@ TurnResult ApiClient::stream_chat(const std::vector<ChatMessage>& messages,
     }
   };
 
-  auto r = http_post_sse(base_, "/chat/completions", h, body.dump(),
+  // error_handler::replace: history can carry invalid UTF-8 from tool/file
+  // output; a strict dump() would throw and wedge every later turn.
+  auto r = http_post_sse(base_, "/chat/completions", h,
+                         body.dump(-1, ' ', false, json::error_handler_t::replace),
                          [&](const char* data, size_t n) {
                            buf.append(data, n);
                            size_t nl;

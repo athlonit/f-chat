@@ -95,9 +95,22 @@ std::string save_session(const std::string& id, const std::string& cwd,
       {"messages", std::move(msgs)},
   };
 
-  std::ofstream f(sessions_dir() + "/" + sid + ".json",
-                  std::ios::binary | std::ios::trunc);
-  if (f) f << doc.dump(2);
+  // Replace invalid UTF-8 (tool output, @file, cut streams) instead of
+  // throwing: a throw here after the file was opened with trunc would wipe
+  // the last good session.
+  std::string text =
+      doc.dump(2, ' ', false, json::error_handler_t::replace);
+  // Atomic write: temp file + rename, so a kill/crash mid-save cannot
+  // corrupt the existing session.
+  std::string path = sessions_dir() + "/" + sid + ".json";
+  std::string tmp = path + ".tmp";
+  {
+    std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+    if (!f) return sid;
+    f << text;
+  }
+  fs::rename(tmp, path, ec);
+  if (ec) fs::remove(tmp, ec);
   return sid;
 }
 

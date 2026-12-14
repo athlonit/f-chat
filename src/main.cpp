@@ -325,7 +325,9 @@ int run_headless(const Config& cfg, const Opts& o, const std::string& load_id) {
                         {"total", totals.total},
                         {"context_tokens", context_tokens}}},
              {"content", last_content}};
-    std::printf("%s\n", out.dump(2).c_str());
+    // replace: last_content may carry invalid UTF-8; the contract promises
+    // one envelope on stdout even then.
+    std::printf("%s\n", out.dump(2, ' ', false, json::error_handler_t::replace).c_str());
   } else {
     if (o.usage_line)
       std::fprintf(stderr,
