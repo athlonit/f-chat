@@ -124,6 +124,8 @@ class ChatApp : public ComponentBase {
     Add(input_);
     screen_.Loop(self);
 
+    save_config();
+
     cancel_->flag = true;
     resolve_approval(2);
     ticker_on_ = false;
@@ -608,23 +610,30 @@ class ChatApp : public ComponentBase {
     return true;
   }
 
+  bool save_config(bool force = false) {
+    if (!force && !cfg_dirty_) return true;
+    bool ok = cfg_.save();
+    cfg_dirty_ = !ok;
+    if (settings_) {
+      settings_->set_dirty(!ok);
+      settings_->note(ok ? "saved " + Config::config_path()
+                        : "failed to write " + Config::config_path());
+    }
+    status_line(ok ? "settings saved → " + Config::config_path()
+                   : "failed to write " + Config::config_path());
+    return ok;
+  }
+
   void build_settings() {
     auto p = std::make_shared<SettingsPanel>();
     p->set_title("settings");
     p->set_editable([this] { return !busy_; });
     p->set_blocked("busy — stop the turn (Esc) before changing this");
-    p->set_hooks([this] { close_popup(); },
-                 [this] {
-                   bool ok = cfg_.save();
-                   cfg_dirty_ = ok ? false : true;
-                   if (settings_) {
-                     settings_->set_dirty(!ok);
-                     settings_->note(ok ? "saved " + Config::config_path()
-                                       : "failed to write " + Config::config_path());
-                   }
-                   status_line(ok ? "settings saved → " + Config::config_path()
-                                  : "failed to write " + Config::config_path());
+    p->set_hooks([this] {
+                   save_config();
+                   close_popup();
                  },
+                 [this] { save_config(true); },
                  nullptr);
 
     auto row = [&p](SettingsPanel::Row r) { p->add(std::move(r)); };
@@ -1022,14 +1031,7 @@ class ChatApp : public ComponentBase {
       r.safe_while_busy = true;
       r.hint = Config::config_path();
       r.value = [this] { return cfg_dirty_ ? std::string("● unsaved") : std::string(""); };
-      r.activate = [this] {
-        if (cfg_.save()) {
-          cfg_dirty_ = false;
-          status_line("settings saved → " + Config::config_path());
-        } else {
-          status_line("failed to write " + Config::config_path());
-        }
-      };
+      r.activate = [this] { save_config(true); };
       row(std::move(r));
     }
     {
