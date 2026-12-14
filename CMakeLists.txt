@@ -19,7 +19,11 @@ include(FetchContent)
 FetchContent_Declare(ftxui
   GIT_REPOSITORY https://github.com/ArthurSonzogni/FTXUI
   GIT_TAG v4.0.0
-  GIT_SHALLOW TRUE)
+  GIT_SHALLOW TRUE
+  # Backport of FTXUI#1198: caret on the frame's last line/column was drawn
+  # one cell off, because "\x1B[0A" moves up 1, not 0.
+  PATCH_COMMAND git checkout -- .
+  COMMAND git apply ${CMAKE_CURRENT_SOURCE_DIR}/patches/ftxui-v4.0.0-cursor-zero-move.patch)
 FetchContent_Declare(nlohmann_json
   GIT_REPOSITORY https://github.com/nlohmann/json
   GIT_TAG v3.12.0

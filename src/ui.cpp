@@ -378,17 +378,8 @@ class ChatApp : public ComponentBase {
 
     auto input_line = hbox({text("❯ ") | bold | color(0x61afef_rgb),
                             input_->Render() | flex});
-    std::string hints_text =
-        "Enter send · Esc stop · ↑/↓ history · " +
-        Keybinds::label(cfg_.keys.editor) + " $EDITOR · " +
-        Keybinds::label(cfg_.keys.reasoning) + " reasoning · " +
-        Keybinds::label(cfg_.keys.model) + " model · " +
-        Keybinds::label(cfg_.keys.menu) + " settings · Ctrl+C quit";
-    if (cfg_dirty_) hints_text += " · ● unsaved settings";
-    auto hints = text(hints_text) | dim;
-
     auto main =
-        vbox({header, separator(), transcript, separator(), input_line, hints});
+        vbox({header, separator(), transcript, separator(), input_line});
     if (modal_shown_ && modal_)
       return dbox({std::move(main), modal_->Render() | clear_under | center});
     return main;
